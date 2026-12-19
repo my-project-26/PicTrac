@@ -58,7 +58,7 @@
 
         <!-- Mitte: Das Vorlagenbild -->
         <div class="overlay-container">
-          <img id="tracing-image" src="Katze.png" alt="Vorlage">
+          <img id="tracing-image" src="vorlagen/Rakete.svg" alt="Vorlage">
         </div>
 
         <!-- Rechts: Zoom-Tasten (+ und -) -->
@@ -95,22 +95,30 @@
   </div>
 
   <script>
-    const defaultSystemImages = [
-      "Katze.png",
-      "Apfel.png",
-      "Banane.png",
-      "Berge_1.png",
-      "Blumenstrauss.png",
-      "Lustiger_Vogel.png",
-      "Dalmatiner.png",
-      "Delphin_1.png",
-      "Drache_1.png",
-      "Einhorn_1.png",
-      "Fahrrad_2.png",
-      "Katze_2.png",
-      "Pferd_1.png",
-      "Robbe_1.png",
-      "Vogel_1.png"
+    // Eigene Zeichnungen: [Dateiname, Anzeigename]
+    const easyImages = [
+      ["Rakete", "Rakete"],
+      ["Fisch", "Fisch"],
+      ["Schnecke", "Schnecke"],
+      ["Auto", "Auto"],
+      ["Pilzhaus", "Pilzhaus"],
+      ["Eis", "Eis"],
+      ["Marienkaefer", "Marienkäfer"],
+      ["Segelboot", "Segelboot"],
+      ["Blume", "Blume"],
+      ["Heissluftballon", "Heißluftballon"]
+    ];
+    const harderImages = [
+      ["Dino", "Dino"],
+      ["Ritterburg", "Ritterburg"],
+      ["Bagger", "Bagger"],
+      ["Roboter", "Roboter"],
+      ["Oktopus", "Oktopus"],
+      ["Eule", "Eule"],
+      ["Piratenschiff", "Piratenschiff"],
+      ["Schmetterling", "Schmetterling"],
+      ["Geburtstagstorte", "Geburtstagstorte"],
+      ["Lokomotive", "Lokomotive"]
     ];
 
     const video = document.getElementById('camera-feed');
@@ -283,21 +291,33 @@
       fileInput.value = "";
     });
 
-    function updateGallery() {
-      const allImages = [...defaultSystemImages, ...ownImages];
-      galleryGrid.innerHTML = "";
-      allImages.forEach((imgSrc) => {
+    function addGalleryGroup(title, items) {
+      if (items.length === 0) return;
+      const heading = document.createElement('h4');
+      heading.textContent = title;
+      galleryGrid.appendChild(heading);
+      items.forEach(([src, name]) => {
         const thumb = document.createElement('img');
-        thumb.src = imgSrc;
+        thumb.src = src;
+        thumb.alt = name;
         thumb.classList.add('gallery-thumb');
         thumb.addEventListener('click', () => {
-          image.src = imgSrc;
+          image.src = src;
           galleryModal.classList.add('hidden');
         });
         galleryGrid.appendChild(thumb);
       });
-      imageCount.innerText = allImages.length;
-      badgeCount.innerText = allImages.length;
+    }
+
+    function updateGallery() {
+      const toItem = ([file, name]) => [`vorlagen/${file}.svg`, name];
+      galleryGrid.innerHTML = "";
+      addGalleryGroup("Eigene Bilder", ownImages.map((src) => [src, "Eigenes Bild"]));
+      addGalleryGroup("Einfach", easyImages.map(toItem));
+      addGalleryGroup("Etwas schwieriger", harderImages.map(toItem));
+      const total = easyImages.length + harderImages.length + ownImages.length;
+      imageCount.innerText = total;
+      badgeCount.innerText = total;
     }
 
     btnGallery.addEventListener('click', () => galleryModal.classList.remove('hidden'));
