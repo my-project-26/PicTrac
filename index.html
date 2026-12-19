@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#000000">
+  
+  <title>AR Tracing App</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- Registrierungs / Login Modal -->
+  <div id="auth-modal" class="modal-overlay">
+    <div class="modal-content">
+      <h2>Willkommen bei PicTrac! 🎨</h2>
+      <p>Wie heißt du?</p>
+      
+      <form id="auth-form">
+        <input type="text" id="nickname" name="nickname" placeholder="Dein Nickname" maxlength="30" autocomplete="off" required>
+        <button type="submit" class="btn btn-primary">Starten</button>
+      </form>
+      <p class="small-text">Dein Name und deine eigenen Bilder bleiben nur auf diesem Gerät.</p>
+    </div>
+  </div>
+
+  <!-- Galerie Modal -->
+  <div id="gallery-modal" class="modal-overlay hidden">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3>Vorlagen (<span id="image-count">0</span>)</h3>
+        <button id="close-gallery" class="close-btn">&times;</button>
+      </div>
+      <div id="gallery-grid" class="gallery-grid"></div>
+    </div>
+  </div>
+
+  <!-- Haupt-App Container -->
+  <div class="app-container">
+    <video id="camera-feed" autoplay playsinline></video>
+
+    <!-- User Bar ganz oben -->
+    <div class="user-bar">
+      <span id="user-display">👤 Gast</span>
+    </div>
+
+    <!-- DYNAMISCHE EINHEIT: Bild + Seitliche Leisten + Menü -->
+    <div class="tracing-wrapper">
+      
+      <div class="stage-container">
+        <!-- Links: Vertikaler Transparenz-Regler -->
+        <div class="side-bar left-bar">
+          <span class="bar-label">👁️</span>
+          <input type="range" id="opacity-slider" min="0" max="1" step="0.05" value="0.7" orient="vertical">
+        </div>
+
+        <!-- Mitte: Das Vorlagenbild -->
+        <div class="overlay-container">
+          <img id="tracing-image" src="Katze.png" alt="Vorlage">
+        </div>
+
+        <!-- Rechts: Zoom-Tasten (+ und -) -->
+        <div class="side-bar right-bar">
+          <button id="btn-zoom-in" class="zoom-btn" title="Maximal groß">+</button>
+          <button id="btn-zoom-out" class="zoom-btn active" title="Standardgröße">-</button>
+        </div>
+      </div>
+
+      <!-- Menü -->
+      <div class="controls" id="draggable-controls">
+        <div class="controls-header" id="toggle-menu">
+          <span class="drag-handle">⚙️ Menü</span>
+          <button id="btn-toggle-view" class="btn-icon">🔽</button>
+        </div>
+
+        <div class="controls-body" id="controls-body">
+          <div class="control-group buttons">
+            <label for="file-upload" id="upload-label" class="btn upload-btn">
+              📷 Eigene Bilder
+            </label>
+            <input type="file" id="file-upload" accept="image/*">
+            
+            <button id="btn-gallery" class="btn">🖼️ Auswahl (<span id="badge-count">0</span>)</button>
+            
+            <button id="btn-torch" class="btn">🔦 Licht</button>
+            <button id="btn-rotate" class="btn">🔄 90° Drehen</button>
+            <button id="btn-lock" class="btn">🔒 alles Blockieren zum malen</button>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const defaultSystemImages = [
+      "Katze.png",
+      "Apfel.png",
+      "Banane.png",
+      "Berge_1.png",
+      "Blumenstrauss.png",
+      "Lustiger_Vogel.png",
+      "Dalmatiner.png",
+      "Delphin_1.png",
+      "Drache_1.png",
+      "Einhorn_1.png",
+      "Fahrrad_2.png",
+      "Katze_2.png",
+      "Pferd_1.png",
+      "Robbe_1.png",
+      "Vogel_1.png"
+    ];
+
+    const video = document.getElementById('camera-feed');
+    const image = document.getElementById('tracing-image');
+    const slider = document.getElementById('opacity-slider');
+    const fileInput = document.getElementById('file-upload');
+    
+    const btnZoomIn = document.getElementById('btn-zoom-in');
+    const btnZoomOut = document.getElementById('btn-zoom-out');
+    
+    const btnTorch = document.getElementById('btn-torch');
+    const btnRotate = document.getElementById('btn-rotate');
+    const btnLock = document.getElementById('btn-lock');
+    const btnGallery = document.getElementById('btn-gallery');
+    const btnToggleView = document.getElementById('btn-toggle-view');
+    const controlsBody = document.getElementById('controls-body');
+    const toggleMenu = document.getElementById('toggle-menu');
+    
+    const uploadLabel = document.getElementById('upload-label');
+    
+    const authModal = document.getElementById('auth-modal');
+    const authForm = document.getElementById('auth-form');
+    const userDisplay = document.getElementById('user-display');
+    
+    const galleryModal = document.getElementById('gallery-modal');
+    const galleryGrid = document.getElementById('gallery-grid');
+    const closeGallery = document.getElementById('close-gallery');
+    const imageCount = document.getElementById('image-count');
+    const badgeCount = document.getElementById('badge-count');
+    
+    let currentRotation = 0;
+    let isLocked = false;
+    let isTorchOn = false;
+    let videoTrack = null;
+    let isMenuCollapsed = false;
+    
+    // Eigene Bilder liegen nur im Browser des Nutzers
+    let ownImages = (JSON.parse(localStorage.getItem('pictrac_images') || 'null') || [])
+      .filter((src) => src.startsWith('data:image/'));
+
+    function saveOwnImages() {
+      try {
+        localStorage.setItem('pictrac_images', JSON.stringify(ownImages));
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+    saveOwnImages();
+    localStorage.removeItem('pictrac_pro');
+
+    let currentUser = JSON.parse(localStorage.getItem('pictrac_user') || 'null');
+    if (currentUser) {
+      currentUser = { nickname: currentUser.nickname };
+      localStorage.setItem('pictrac_user', JSON.stringify(currentUser));
+    }
+
+    btnZoomIn.addEventListener('click', () => {
+      image.classList.add('maximized');
+      btnZoomIn.classList.add('active');
+      btnZoomOut.classList.remove('active');
+    });
+
+    btnZoomOut.addEventListener('click', () => {
+      image.classList.remove('maximized');
+      btnZoomOut.classList.add('active');
+      btnZoomIn.classList.remove('active');
+    });
+
+    toggleMenu.addEventListener('click', () => {
+      isMenuCollapsed = !isMenuCollapsed;
+      controlsBody.classList.toggle('collapsed', isMenuCollapsed);
+      btnToggleView.innerText = isMenuCollapsed ? "🔼" : "🔽";
+    });
+
+    // Kamera mit Rückkamera initialisieren
+    navigator.mediaDevices.getUserMedia({ 
+      video: { facingMode: { ideal: "environment" } } 
+    })
+    .then(stream => { 
+      video.srcObject = stream;
+      videoTrack = stream.getVideoTracks()[0];
+    })
+    .catch(() => {
+      navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => { 
+          video.srcObject = stream;
+          videoTrack = stream.getVideoTracks()[0];
+        })
+        .catch(err => console.error("Kamerafehler:", err));
+    });
+
+    // Hardware-LED Taschenlampe schalten
+    btnTorch.addEventListener('click', async () => {
+      if (!videoTrack) return;
+
+      const capabilities = videoTrack.getCapabilities ? videoTrack.getCapabilities() : {};
+      
+      // Hardware-Torch vorhanden? (z.B. Android/Chrome)
+      if (capabilities.torch) {
+        isTorchOn = !isTorchOn;
+        try {
+          await videoTrack.applyConstraints({
+            advanced: [{ torch: isTorchOn }]
+          });
+          btnTorch.classList.toggle('active', isTorchOn);
+        } catch (e) {
+          alert("Fehler beim Einschalten der Taschenlampe.");
+        }
+      } else {
+        // iOS/Safari Einschränkung abfangen
+        alert("Hinweis: Auf iOS/Safari schützt Apple den Zugriff auf die Kamera-LED in Webseiten. Bitte aktiviere die Taschenlampe direkt im Kontrollzentrum deines iPhones.");
+      }
+    });
+
+    if (currentUser) {
+      userDisplay.innerText = `👤 ${currentUser.nickname}`;
+      authModal.classList.add('hidden');
+    }
+
+    authForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const nickname = document.getElementById('nickname').value;
+      
+      currentUser = { nickname };
+      localStorage.setItem('pictrac_user', JSON.stringify(currentUser));
+      userDisplay.innerText = `👤 ${nickname}`;
+      authModal.classList.add('hidden');
+    });
+
+    // Foto verkleinern, damit mehrere Bilder in den Browser-Speicher passen
+    function shrinkImage(file) {
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const photo = new Image();
+        photo.onload = () => {
+          const scale = Math.min(1, 1200 / Math.max(photo.width, photo.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.round(photo.width * scale);
+          canvas.height = Math.round(photo.height * scale);
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(photo, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(url);
+          resolve(canvas.toDataURL('image/jpeg', 0.8));
+        };
+        photo.onerror = () => {
+          URL.revokeObjectURL(url);
+          reject(new Error('Bild nicht lesbar'));
+        };
+        photo.src = url;
+      });
+    }
+
+    fileInput.addEventListener('change', async (event) => {
+      const file = event.target.files[0];
+      if (!file) return;
+      try {
+        const imageData = await shrinkImage(file);
+        image.src = imageData;
+        ownImages.push(imageData);
+        if (!saveOwnImages()) {
+          alert("Der Speicher ist voll. Das Bild ist nur bis zum Schließen der App verfügbar.");
+        }
+        updateGallery();
+      } catch (e) {
+        alert("Dieses Bild kann nicht geöffnet werden. Bitte wähle ein anderes.");
+      }
+      fileInput.value = "";
+    });
+
+    function updateGallery() {
+      const allImages = [...defaultSystemImages, ...ownImages];
+      galleryGrid.innerHTML = "";
+      allImages.forEach((imgSrc) => {
+        const thumb = document.createElement('img');
+        thumb.src = imgSrc;
+        thumb.classList.add('gallery-thumb');
+        thumb.addEventListener('click', () => {
+          image.src = imgSrc;
+          galleryModal.classList.add('hidden');
+        });
+        galleryGrid.appendChild(thumb);
+      });
+      imageCount.innerText = allImages.length;
+      badgeCount.innerText = allImages.length;
+    }
+
+    btnGallery.addEventListener('click', () => galleryModal.classList.remove('hidden'));
+    closeGallery.addEventListener('click', () => galleryModal.classList.add('hidden'));
+
+    slider.addEventListener('input', (e) => { image.style.opacity = e.target.value; });
+
+    btnRotate.addEventListener('click', () => {
+      if (isLocked) return;
+      currentRotation = (currentRotation + 90) % 360;
+      updateTransform();
+    });
+
+    btnLock.addEventListener('click', () => {
+      isLocked = !isLocked;
+      btnLock.classList.toggle('active', isLocked);
+      btnLock.innerText = isLocked ? "🔓 Freigeben" : "🔒 alles Blockieren zum malen";
+      btnRotate.disabled = isLocked;
+      btnGallery.disabled = isLocked;
+      fileInput.disabled = isLocked;
+      uploadLabel.classList.toggle('disabled-btn', isLocked);
+      btnZoomIn.disabled = isLocked;
+      btnZoomOut.disabled = isLocked;
+      slider.disabled = isLocked;
+    });
+
+    function updateTransform() {
+      image.style.transform = `rotate(${currentRotation}deg)`;
+    }
+
+    updateGallery();
+  </script>
+</body>
+</html>
